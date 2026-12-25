@@ -37,7 +37,10 @@ export async function POST(request: Request) {
       "Cache-Control": "private, no-store",
     });
     if (loaded.rotated) {
-      appendSetCookies(headers, sessionCookies(sealSession(loaded.session), loaded.session.origin));
+      appendSetCookies(
+        headers,
+        sessionCookies(sealSession(loaded.session), loaded.session.origin, request.headers.get("cookie")),
+      );
     }
     return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
   } catch (error) {

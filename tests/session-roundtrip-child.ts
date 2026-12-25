@@ -59,11 +59,13 @@ async function main() {
     const session = largeSession();
     const sealed = sealSession(session);
     const cookies = sessionCookies(sealed, ORIGIN);
+    const liveCookie = cookies.find((cookie) => !cookie.includes("Max-Age=0")) ?? "";
     process.stdout.write(
       JSON.stringify({
         sealedLength: sealed.length,
         cookieHeader: cookieHeaderFromSetCookie(cookies),
         setCookieCount: cookies.filter((cookie) => !cookie.includes("Max-Age=0")).length,
+        setCookieBytes: liveCookie.length,
         accessTokenLength: session.accessToken.length,
         refreshTokenLength: session.refreshToken?.length ?? 0,
       }),

@@ -32,7 +32,10 @@ export async function GET(request: Request) {
   });
 
   if (loaded?.rotated) {
-    appendSetCookies(headers, sessionCookies(sealSession(loaded.session), loaded.session.origin));
+    appendSetCookies(
+      headers,
+      sessionCookies(sealSession(loaded.session), loaded.session.origin, cookieHeader),
+    );
   }
 
   return new Response(

@@ -1,10 +1,23 @@
 import assert from "node:assert/strict";
-import { afterEach, describe, it } from "node:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, afterEach, before, describe, it } from "node:test";
 import { POST as pollDevice } from "../app/api/auth/device/poll/route";
 import { POST as startDevice } from "../app/api/auth/device/start/route";
-import { readSessionSeal } from "../lib/cookies";
+import { readSessionId, readSessionSeal } from "../lib/cookies";
 import { sealDeviceToken } from "../lib/device-session";
 import { inspectSessionCookie } from "../lib/session";
+
+const STORE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "clcm-device-session-test-"));
+
+before(() => {
+  process.env.SESSION_STORE_DIR = STORE_DIR;
+});
+
+after(() => {
+  fs.rmSync(STORE_DIR, { recursive: true, force: true });
+});
 
 const originalFetch = globalThis.fetch;
 
@@ -113,10 +126,18 @@ describe("device authorization routes", () => {
       assert.match(cookie, /Path=\//);
     }
 
+    const liveCookies = setCookies.filter((cookie) => !cookie.includes("Max-Age=0"));
+    assert.equal(liveCookies.length, 1);
+    assert.ok((liveCookies[0] ?? "").length < 200);
+
     const cookieHeader = setCookies
       .map((cookie) => cookie.split(";", 1)[0] ?? "")
-      .filter(Boolean)
+      .filter((pair) => {
+        const index = pair.indexOf("=");
+        return index > 0 && pair.slice(index + 1).length > 0;
+      })
       .join("; ");
+    assert.ok(readSessionId(cookieHeader));
     assert.ok(readSessionSeal(cookieHeader));
     assert.equal(inspectSessionCookie(cookieHeader).status, "ok");
   });

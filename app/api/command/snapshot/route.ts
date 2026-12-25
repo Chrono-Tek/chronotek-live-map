@@ -58,7 +58,10 @@ export async function GET(request: Request) {
       "Cache-Control": "private, no-store",
     });
     if (loaded.rotated) {
-      appendSetCookies(headers, sessionCookies(sealSession(loaded.session), loaded.session.origin));
+      appendSetCookies(
+        headers,
+        sessionCookies(sealSession(loaded.session), loaded.session.origin, request.headers.get("cookie")),
+      );
     }
     if (snapshot.sync.retryAfterSeconds) {
       headers.set("Retry-After", String(snapshot.sync.retryAfterSeconds));
