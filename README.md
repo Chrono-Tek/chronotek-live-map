@@ -20,7 +20,7 @@ The app is meant for Chronotek customers, administrators, and supervisors who wa
 ## Architecture
 
 - **Next.js App Router** serves the sign-in surface, the command map, and the backend-for-frontend routes
-- **OAuth 2.0 PKCE** and **Device Code** sign-in keep Chronotek tokens in a sealed HttpOnly cookie. Browser JavaScript never sees access tokens
+- **OAuth 2.0 PKCE** and **Device Code** sign-in keep Chronotek tokens in an encrypted server-side session. The browser only stores a tiny HttpOnly session-ID cookie, and JavaScript never sees access tokens
 - **BFF routes** call Chronotek MCP, apply tiered caching, run the CEP detectors, and return a privacy-stripped snapshot
 - **MapLibre GL** renders jobsites, schematic crew slots, travel arcs, geofence rings, and accuracy halos from that snapshot
 
@@ -51,7 +51,8 @@ Copy `.env.example` if you want a local starting point. None of these values are
 | --- | --- | --- | --- |
 | `APP_ORIGIN` | Optional | `https://your-app.example.com` | Public origin when host headers are rewritten to an internal address |
 | `CHRONOTEK_OAUTH_CLIENT_ID` | Optional | `chronotek-grok` | OAuth client ID. Defaults to the public PKCE client `chronotek-grok`. Set to `cimd` to use this app’s published metadata document |
-| `TOKEN_ENCRYPTION_KEY` | Optional | `replace-with-32-byte-local-dev-key` | Key material for the sealed session cookie. When unset, the server derives a deployment-wide key from stable environment values |
+| `TOKEN_ENCRYPTION_KEY` | Optional | `replace-with-32-byte-local-dev-key` | Key material for the encrypted server-side session payload. When unset, the server derives a deployment-wide key from stable environment values |
+| `SESSION_STORE_DIR` | Optional | `/tmp/chronotek-live-map-sessions` | Directory for encrypted session files. Defaults to `chronotek-live-map-sessions` under the OS temp directory |
 
 Published hosts may also inject a public hostname such as `VITE_PUBLIC_HOSTNAME`. Do not commit `.env` files.
 

@@ -119,6 +119,6 @@ export async function GET(request: Request) {
   const session = sessionFromTokens(exchanged.tokens, pkce.origin, null);
   return redirectHome(origin, { auth: "ok" }, [
     ...clearPkce,
-    ...sessionCookies(sealSession(session), pkce.origin),
+    ...sessionCookies(sealSession(session), pkce.origin, request.headers.get("cookie")),
   ]);
 }

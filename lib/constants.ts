@@ -18,8 +18,11 @@ export const DEFAULT_OAUTH_CLIENT_ID = "chronotek-grok";
 export const PKCE_COOKIE = "clcm_pkce";
 export const SESSION_COOKIE = "clcm_session";
 export const SESSION_COOKIE_PREFIX = "clcm_session_";
+export const SESSION_ID_PREFIX = "sid.";
+export const SESSION_ID_BYTES = 32;
 export const SESSION_CHUNK_SIZE = 3000;
 export const SESSION_CLEAR_CHUNK_COUNT = 8;
+export const DEFAULT_SESSION_STORE_DIRNAME = "chronotek-live-map-sessions";
 
 export const PKCE_MAX_AGE_SECONDS = 10 * 60;
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;

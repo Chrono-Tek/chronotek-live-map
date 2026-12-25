@@ -50,6 +50,9 @@ export async function POST(request: Request) {
     "Content-Type": "application/json",
     "Cache-Control": "private, no-store",
   });
-  appendSetCookies(headers, sessionCookies(sealSession(session), session.origin));
+  appendSetCookies(
+    headers,
+    sessionCookies(sealSession(session), session.origin, request.headers.get("cookie")),
+  );
   return new Response(JSON.stringify({ status: "authenticated" }), { status: 200, headers });
 }

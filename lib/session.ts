@@ -102,12 +102,22 @@ export function inspectSessionCookie(cookieHeader: string | null): SessionInspec
     return { status: "missing_cookie", chunkCount: 0, session: null };
   }
 
-  const sealed = readSessionSeal(cookieHeader);
+  let sealed: string | null = null;
+  try {
+    sealed = readSessionSeal(cookieHeader);
+  } catch {
+    return { status: "decrypt_failed", chunkCount, session: null };
+  }
   if (!sealed) {
     return { status: "decrypt_failed", chunkCount, session: null };
   }
 
-  const session = normalizeSession(openJson(sealed));
+  let session: TokenSession | null = null;
+  try {
+    session = normalizeSession(openJson(sealed));
+  } catch {
+    return { status: "decrypt_failed", chunkCount, session: null };
+  }
   if (!session) {
     return { status: "decrypt_failed", chunkCount, session: null };
   }

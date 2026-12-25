@@ -1,12 +1,14 @@
 import {
   PKCE_COOKIE,
   PKCE_MAX_AGE_SECONDS,
-  SESSION_CHUNK_SIZE,
-  SESSION_CLEAR_CHUNK_COUNT,
   SESSION_COOKIE,
   SESSION_COOKIE_PREFIX,
+  SESSION_ID_BYTES,
+  SESSION_ID_PREFIX,
   SESSION_MAX_AGE_SECONDS,
 } from "./constants";
+import { randomUrlToken } from "./crypto";
+import { deleteStoredSession, loadSealedSession, saveSealedSession } from "./session-store";
 
 export type CookieOptions = {
   maxAge: number;
@@ -76,68 +78,65 @@ function legacyChunkName(index: number): string {
   return `${SESSION_COOKIE_PREFIX}${index}`;
 }
 
-function chunkSessionValue(sealed: string): string[] {
-  const chunks: string[] = [];
-  for (let i = 0; i < sealed.length; i += SESSION_CHUNK_SIZE) {
-    chunks.push(sealed.slice(i, i + SESSION_CHUNK_SIZE));
-  }
-  return chunks;
-}
-
 function clearCookie(name: string, origin: string): string {
   return serializeCookie(name, "", sessionCookieOptions(origin, 0));
 }
 
-function collectSessionCookieNames(cookieHeader: string | null): Set<string> {
-  const names = new Set<string>([SESSION_COOKIE, `${SESSION_COOKIE_PREFIX}count`]);
-  for (let i = 0; i < SESSION_CLEAR_CHUNK_COUNT; i += 1) {
-    names.add(sessionChunkName(i));
-    names.add(legacyChunkName(i));
-  }
-  const cookies = parseCookies(cookieHeader);
-  for (const name of Object.keys(cookies)) {
-    if (
-      name === SESSION_COOKIE ||
-      name.startsWith(`${SESSION_COOKIE}.`) ||
-      name.startsWith(SESSION_COOKIE_PREFIX)
-    ) {
-      names.add(name);
-    }
-  }
-  return names;
+export function createSessionId(): string {
+  return `${SESSION_ID_PREFIX}${randomUrlToken(SESSION_ID_BYTES)}`;
 }
 
-export function sessionCookies(sealed: string, origin: string): string[] {
-  const options = sessionCookieOptions(origin, SESSION_MAX_AGE_SECONDS);
-  const clearNames = collectSessionCookieNames(null);
-  const writes: string[] = [];
+export function isServerSessionId(value: string | null | undefined): value is string {
+  if (!value || !value.startsWith(SESSION_ID_PREFIX)) return false;
+  const token = value.slice(SESSION_ID_PREFIX.length);
+  return token.length >= 32 && /^[A-Za-z0-9_-]+$/.test(token);
+}
 
-  if (sealed.length <= SESSION_CHUNK_SIZE) {
-    writes.push(serializeCookie(SESSION_COOKIE, sealed, options));
-    for (const name of clearNames) {
-      if (name !== SESSION_COOKIE) writes.push(clearCookie(name, origin));
-    }
-    return writes;
-  }
+export function readSessionId(cookieHeader: string | null): string | null {
+  const value = parseCookies(cookieHeader)[SESSION_COOKIE];
+  return isServerSessionId(value) ? value : null;
+}
 
-  const chunks = chunkSessionValue(sealed);
-  writes.push(clearCookie(SESSION_COOKIE, origin));
-  writes.push(clearCookie(`${SESSION_COOKIE_PREFIX}count`, origin));
-  chunks.forEach((chunk, index) => {
-    writes.push(serializeCookie(sessionChunkName(index), chunk, options));
-  });
-  for (const name of clearNames) {
-    if (name === SESSION_COOKIE || name === `${SESSION_COOKIE_PREFIX}count`) continue;
-    const match = name.match(new RegExp(`^${SESSION_COOKIE}\\.(\\d+)$`));
-    const index = match ? Number(match[1]) : -1;
-    if (index >= 0 && index < chunks.length) continue;
-    writes.push(clearCookie(name, origin));
-  }
+function isLegacyChunkedCookieName(name: string): boolean {
+  if (name === `${SESSION_COOKIE_PREFIX}count`) return true;
+  if (new RegExp(`^${SESSION_COOKIE}\\.\\d+$`).test(name)) return true;
+  if (new RegExp(`^${SESSION_COOKIE_PREFIX}\\d+$`).test(name)) return true;
+  return false;
+}
+
+export function legacySessionCookieNames(cookieHeader: string | null): string[] {
+  const cookies = parseCookies(cookieHeader);
+  return Object.keys(cookies).filter((name) => isLegacyChunkedCookieName(name));
+}
+
+function clearLegacySessionCookies(origin: string, requestCookieHeader: string | null): string[] {
+  return legacySessionCookieNames(requestCookieHeader).map((name) => clearCookie(name, origin));
+}
+
+export function sessionCookies(
+  sealed: string,
+  origin: string,
+  requestCookieHeader: string | null = null,
+): string[] {
+  const existingId = readSessionId(requestCookieHeader);
+  const sessionId = existingId ?? createSessionId();
+  saveSealedSession(sessionId, sealed);
+
+  const writes = [
+    serializeCookie(SESSION_COOKIE, sessionId, sessionCookieOptions(origin, SESSION_MAX_AGE_SECONDS)),
+    ...clearLegacySessionCookies(origin, requestCookieHeader),
+  ];
   return writes;
 }
 
 export function clearSessionCookies(origin: string, requestCookieHeader: string | null): string[] {
-  return [...collectSessionCookieNames(requestCookieHeader)].map((name) => clearCookie(name, origin));
+  const sessionId = readSessionId(requestCookieHeader);
+  if (sessionId) deleteStoredSession(sessionId);
+
+  return [
+    clearCookie(SESSION_COOKIE, origin),
+    ...clearLegacySessionCookies(origin, requestCookieHeader),
+  ];
 }
 
 function readIndexedChunks(
@@ -156,6 +155,8 @@ function readIndexedChunks(
 
 export function countSessionCookieChunks(cookieHeader: string | null): number {
   const cookies = parseCookies(cookieHeader);
+  if (isServerSessionId(cookies[SESSION_COOKIE])) return 1;
+
   let dotted = 0;
   while (cookies[sessionChunkName(dotted)]) dotted += 1;
   if (dotted > 0) return dotted;
@@ -171,7 +172,7 @@ export function hasSessionCookieMaterial(cookieHeader: string | null): boolean {
   return countSessionCookieChunks(cookieHeader) > 0;
 }
 
-export function readSessionSeal(cookieHeader: string | null): string | null {
+function readLegacySessionSeal(cookieHeader: string | null): string | null {
   const cookies = parseCookies(cookieHeader);
   const dotted = readIndexedChunks(cookies, sessionChunkName);
   if (dotted) return dotted;
@@ -190,7 +191,15 @@ export function readSessionSeal(cookieHeader: string | null): string | null {
   const legacy = readIndexedChunks(cookies, legacyChunkName);
   if (legacy) return legacy;
 
-  return cookies[SESSION_COOKIE] || null;
+  const inline = cookies[SESSION_COOKIE] || null;
+  if (!inline || isServerSessionId(inline)) return null;
+  return inline;
+}
+
+export function readSessionSeal(cookieHeader: string | null): string | null {
+  const sessionId = readSessionId(cookieHeader);
+  if (sessionId) return loadSealedSession(sessionId);
+  return readLegacySessionSeal(cookieHeader);
 }
 
 export function appendSetCookies(headers: Headers, cookies: string[]): void {
