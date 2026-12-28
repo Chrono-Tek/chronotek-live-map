@@ -32,6 +32,18 @@ import {
 } from "./parse";
 import { formatDuration, formatTime, formatWorkDate } from "../format";
 import { isStandInEmployee, safeVisibleText, stripSensitive } from "./privacy";
+import {
+  clockInLabelFor,
+  elapsedLabelFor,
+  isActiveTravel,
+  jobsiteActivity,
+  personStatus,
+  selectActiveRoster,
+  selectTrackLookupAssignments,
+  upcomingTodayShifts,
+  type ActivePerson,
+  type UpcomingShift,
+} from "./roster";
 import { commandCacheScope, operatorCachePrefix } from "./scope";
 import {
   addDays,
@@ -72,6 +84,8 @@ export type CommandSnapshot = {
     longitude: number;
     tone: "calm" | "critical" | "warning" | "travel" | "coverage";
     radiusMeters: number | null;
+    activeCrewCount: number;
+    isBeingWorked: boolean;
   }>;
   unmapped: Array<{ key: string; displayName: string }>;
   employees: Array<{
@@ -86,6 +100,8 @@ export type CommandSnapshot = {
     clockInUtc: string | null;
     clockOutUtc: string | null;
   }>;
+  activePeople: ActivePerson[];
+  upcomingToday: UpcomingShift[];
   travelArcs: Array<{
     key: string;
     name: string;
@@ -336,9 +352,11 @@ export async function buildCommandSnapshot(input: {
     }
   }
 
-  const onClock = assignments.filter(isOnClock).slice(0, 24);
+  const onClock = assignments.filter(isOnClock);
+  const activeRoster = selectActiveRoster(assignments);
+  const trackLookup = selectTrackLookupAssignments(assignments);
   const trackResults = hasCapability(capabilities, "supervisor.timecard_location_tracks.read")
-    ? await mapPool(onClock, onClock.length > 8 ? 3 : 4, async (assignment) => {
+    ? await mapPool(trackLookup, trackLookup.length > 8 ? 3 : 4, async (assignment) => {
         if (!assignment.timecardId) return null;
         const payload = await gateway.call(
           "get_timecard_location_tracks",
@@ -672,24 +690,93 @@ export async function buildCommandSnapshot(input: {
     regions,
     payPeriod: payPeriodSummary(payPeriods, timeZone),
     pulse: {
-      onClock: onClock.length,
+      onClock: activeRoster.length,
       uncovered,
       exceptions: findings.length,
       unresolvedIssues:
         Number(asRecord(asRecord(infractions)?.counts)?.needsSupervisorReviewCount ?? 0) +
         Number(asRecord(adminInfractions)?.issueCount ?? 0),
     },
-    jobsites: mappedSites.map((site) => ({
-      key: sealRef({ kind: "job", id: site.jobId }),
-      displayName: site.displayName,
-      latitude: site.latitude!,
-      longitude: site.longitude!,
-      tone: toneForSite(assignments, findings, site.displayName),
-      radiusMeters:
-        geofences.find((fence) => fence.jobId === site.jobId)?.continuousTrackingRadiusMeters ?? null,
-    })),
+    jobsites: mappedSites.map((site) => {
+      const activity = jobsiteActivity(assignments, site);
+      return {
+        key: sealRef({ kind: "job", id: site.jobId }),
+        displayName: site.displayName,
+        latitude: site.latitude!,
+        longitude: site.longitude!,
+        tone: toneForSite(assignments, findings, site.displayName),
+        radiusMeters:
+          geofences.find((fence) => fence.jobId === site.jobId)?.continuousTrackingRadiusMeters ?? null,
+        activeCrewCount: activity.activeCrewCount,
+        isBeingWorked: activity.isBeingWorked,
+      };
+    }),
     unmapped,
     employees,
+    activePeople: activeRoster.map((assignment) => {
+      const pin = employees.find((employee) => employee.name === assignment.employeeName);
+      const travelArc = travelArcs.find((arc) => arc.name === assignment.employeeName);
+      const overtime = overtimeRows.some((row) => row.name === assignment.employeeName && row.minutes > 0);
+      const offSite = Boolean(pin && !pin.schematic);
+      const site = mappedSites.find(
+        (item) =>
+          (assignment.jobId && item.jobId === assignment.jobId) || item.displayName === assignment.displayName,
+      );
+      const travelMid = travelArc?.coordinates[Math.floor((travelArc.coordinates.length || 1) / 2)];
+      const latitude = pin?.latitude ?? travelMid?.[1] ?? assignment.latitude;
+      const longitude = pin?.longitude ?? travelMid?.[0] ?? assignment.longitude;
+      const hasMapPin = isGeocoded(latitude, longitude);
+      return {
+        key: isActiveTravel(assignment)
+          ? sealRef({
+              kind: "travel",
+              id: assignment.timecardId ?? `${assignment.employeeId}:${assignment.workDate}`,
+              extra: JSON.stringify({
+                status: assignment.status,
+                fromJobId: assignment.travel?.from.jobId ?? null,
+                toJobId: assignment.travel?.to.jobId ?? null,
+                workDate: assignment.workDate,
+              }),
+            })
+          : sealRef({
+              kind: "shift",
+              id: assignment.timecardId ?? assignment.employeeId ?? assignment.employeeName,
+              extra: assignment.workDate ?? undefined,
+            }),
+        name: assignment.employeeName,
+        siteName: assignment.displayName,
+        siteKey: site ? sealRef({ kind: "job", id: site.jobId }) : null,
+        clockInLabel: clockInLabelFor(assignment, timeZone),
+        elapsedLabel: elapsedLabelFor(assignment, nowMs),
+        status: personStatus({ assignment, offSite, overtime, nowMs }),
+        travelDestination: isActiveTravel(assignment) ? assignment.travel?.to.displayName ?? assignment.displayName : null,
+        hasMapPin,
+        latitude: hasMapPin ? latitude : null,
+        longitude: hasMapPin ? longitude : null,
+      };
+    }),
+    upcomingToday:
+      activeRoster.length === 0
+        ? upcomingTodayShifts(
+            assignments,
+            board.selectedDate ?? today,
+            timeZone,
+            (assignment) => {
+              const site = mappedSites.find(
+                (item) =>
+                  (assignment.jobId && item.jobId === assignment.jobId) ||
+                  item.displayName === assignment.displayName,
+              );
+              return site ? sealRef({ kind: "job", id: site.jobId }) : null;
+            },
+            (assignment) =>
+              sealRef({
+                kind: "shift",
+                id: assignment.timecardId ?? assignment.employeeId ?? assignment.employeeName,
+                extra: assignment.workDate ?? undefined,
+              }),
+          )
+        : [],
     travelArcs,
     punches,
     coverage,
@@ -764,3 +851,5 @@ export async function buildCommandSnapshot(input: {
   void workforce;
   return stripSensitive(snapshot);
 }
+
+export { SAMPLE_COMMAND_SNAPSHOT, SAMPLE_QUIET_SNAPSHOT, inspectSampleTarget } from "./sample-snapshot";

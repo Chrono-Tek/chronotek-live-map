@@ -6,6 +6,7 @@ import type { CommandSnapshot } from "@/lib/command/snapshot";
 import { regionalHour } from "@/lib/command/time";
 import { formatTime } from "@/lib/format";
 import { MAP_COLORS } from "@/lib/command/map-colors";
+import { filterJobsitesForMap } from "@/lib/command/roster";
 
 type Props = {
   snapshot: CommandSnapshot;
@@ -13,6 +14,7 @@ type Props = {
   selectedKey: string | null;
   flyTo: { latitude: number; longitude: number } | null;
   scrubHour: number | null;
+  activeOnly: boolean;
   onSelect: (target: { key: string; latitude: number | null; longitude: number | null }) => void;
 };
 
@@ -24,7 +26,7 @@ function hourVisible(timeZone: string, utc: string | null | undefined, scrubHour
   return hour == null || hour <= scrubHour;
 }
 
-export function MapCanvas({ snapshot, lens, selectedKey, flyTo, scrubHour, onSelect }: Props) {
+export function MapCanvas({ snapshot, lens, selectedKey, flyTo, scrubHour, activeOnly, onSelect }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<import("maplibre-gl").Map | null>(null);
   const markersRef = useRef<import("maplibre-gl").Marker[]>([]);
@@ -107,14 +109,24 @@ export function MapCanvas({ snapshot, lens, selectedKey, flyTo, scrubHour, onSel
         key: string,
         label: string,
         size = 14,
+        extraClass = "",
+        zIndex = 1,
+        badge?: string,
       ) => {
         const el = document.createElement("button");
-        el.className = `map-pin${pulse ? " pulse" : ""}${selectedKey === key ? " selected" : ""}`;
+        el.className = `map-pin${pulse ? " pulse" : ""}${selectedKey === key ? " selected" : ""}${extraClass ? ` ${extraClass}` : ""}`;
         el.style.setProperty("--pin", color);
         el.style.width = `${size}px`;
         el.style.height = `${size}px`;
+        el.style.zIndex = String(zIndex);
         el.title = label;
         el.setAttribute("aria-label", label);
+        if (badge) {
+          const count = document.createElement("span");
+          count.className = "map-pin-badge";
+          count.textContent = badge;
+          el.appendChild(count);
+        }
         el.addEventListener("click", (event) => {
           event.stopPropagation();
           onSelect({ key, latitude, longitude });
@@ -124,17 +136,34 @@ export function MapCanvas({ snapshot, lens, selectedKey, flyTo, scrubHour, onSel
         bounds.extend([longitude, latitude]);
       };
 
-      for (const site of snapshot.jobsites) {
-        const pulse = site.tone !== "calm" && (lens === "command" || lens === "coverage" || lens === "gps");
-        addMarker(
-          site.longitude,
-          site.latitude,
-          TONE[site.tone] ?? TONE.calm,
-          pulse,
-          site.key,
-          site.displayName,
-          site.tone === "calm" ? 12 : 16,
-        );
+      for (const site of filterJobsitesForMap(snapshot.jobsites, activeOnly)) {
+        const worked = site.isBeingWorked || site.activeCrewCount > 0;
+        if (worked) {
+          addMarker(
+            site.longitude,
+            site.latitude,
+            MAP_COLORS.calm,
+            true,
+            site.key,
+            `${site.displayName} · ${site.activeCrewCount} on site`,
+            18,
+            "jobsite-active",
+            4,
+            String(site.activeCrewCount),
+          );
+        } else {
+          addMarker(
+            site.longitude,
+            site.latitude,
+            TONE[site.tone] ?? TONE.calm,
+            false,
+            site.key,
+            `${site.displayName} · idle`,
+            9,
+            "jobsite-idle",
+            1,
+          );
+        }
       }
 
       if (lens === "command" || lens === "gps" || lens === "overtime") {
@@ -313,7 +342,7 @@ export function MapCanvas({ snapshot, lens, selectedKey, flyTo, scrubHour, onSel
 
     if (map.isStyleLoaded()) void render();
     else map.once("load", () => void render());
-  }, [mapReady, snapshot, lens, selectedKey, scrubHour, onSelect]);
+  }, [mapReady, snapshot, lens, selectedKey, scrubHour, activeOnly, onSelect]);
 
   useEffect(() => {
     const map = mapRef.current;

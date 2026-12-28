@@ -12,11 +12,14 @@ import {
 } from "@/lib/command/tour";
 import { formatDuration, formatHourLabel, formatWorkDate } from "@/lib/format";
 import { MAP_LEGEND } from "@/lib/command/map-colors";
+import { issueSeverityTone } from "@/lib/command/roster";
+import { inspectSampleTarget, SAMPLE_COMMAND_SNAPSHOT } from "@/lib/command/sample-snapshot";
 import { CommandTour } from "./CommandTour";
 import { MapCanvas } from "./MapCanvas";
 
 type Props = {
   onSignOut: () => void;
+  preview?: boolean;
 };
 
 type InspectorEvent = {
@@ -73,6 +76,8 @@ const EMPTY_SNAPSHOT: CommandSnapshot = {
   jobsites: [],
   unmapped: [],
   employees: [],
+  activePeople: [],
+  upcomingToday: [],
   travelArcs: [],
   punches: [],
   coverage: [],
@@ -86,12 +91,15 @@ const EMPTY_SNAPSHOT: CommandSnapshot = {
   footer: "Operational management view — not certified payroll",
 };
 
-export function CommandMap({ onSignOut }: Props) {
-  const [snapshot, setSnapshot] = useState<CommandSnapshot | null>(null);
+export function CommandMap({ onSignOut, preview = false }: Props) {
+  const [snapshot, setSnapshot] = useState<CommandSnapshot | null>(preview ? SAMPLE_COMMAND_SNAPSHOT : null);
   const [error, setError] = useState<string | null>(null);
   const [lens, setLens] = useState("command");
   const [teamKey, setTeamKey] = useState("");
   const [queueOpen, setQueueOpen] = useState(true);
+  const [railTab, setRailTab] = useState<"clock" | "issues">("clock");
+  const [clockView, setClockView] = useState<"people" | "jobs">("people");
+  const [activeOnly, setActiveOnly] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [flyTo, setFlyTo] = useState<{ latitude: number; longitude: number } | null>(null);
   const [inspector, setInspector] = useState<InspectorState | null>(null);
@@ -107,6 +115,12 @@ export function CommandMap({ onSignOut }: Props) {
   const queueBeforeTourRef = useRef<boolean | null>(null);
 
   const loadSnapshot = useCallback(async (manual = false) => {
+    if (preview) {
+      setSnapshot(SAMPLE_COMMAND_SNAPSHOT);
+      setError(null);
+      setRefreshing(false);
+      return;
+    }
     if (manual) setRefreshing(true);
     try {
       const params = new URLSearchParams();
@@ -136,7 +150,7 @@ export function CommandMap({ onSignOut }: Props) {
     } finally {
       setRefreshing(false);
     }
-  }, [onSignOut, teamKey]);
+  }, [onSignOut, preview, teamKey]);
 
   useEffect(() => {
     if (window.innerWidth < 920) setQueueOpen(false);
@@ -216,6 +230,10 @@ export function CommandMap({ onSignOut }: Props) {
     setSelectedKey(targetKey);
     if (window.innerWidth < 920) setLegendOpen(false);
     if (latitude != null && longitude != null) setFlyTo({ latitude, longitude });
+    if (preview) {
+      setInspector(inspectSampleTarget(targetKey));
+      return;
+    }
     try {
       const response = await fetch("/api/command/inspect", {
         method: "POST",
@@ -234,7 +252,7 @@ export function CommandMap({ onSignOut }: Props) {
     } catch {
       setInspector({ title: "Detail unavailable", lines: ["The inspector could not load this selection."] });
     }
-  }, []);
+  }, [preview]);
 
   const hours = useMemo(() => Array.from({ length: 24 }, (_, hour) => hour), []);
   const liveHour = snapshot ? regionalHour(snapshot.profile.timeZone, new Date().toISOString()) ?? 0 : 0;
@@ -278,6 +296,7 @@ export function CommandMap({ onSignOut }: Props) {
         selectedKey={selectedKey}
         flyTo={flyTo}
         scrubHour={scrubHour}
+        activeOnly={activeOnly}
         onSelect={(target) => void openInspector(target.key, target.latitude, target.longitude)}
       />
 
@@ -341,9 +360,15 @@ export function CommandMap({ onSignOut }: Props) {
         >
           ?
         </button>
-        <button className="ghost" onClick={onSignOut}>
-          Sign out
-        </button>
+        {preview ? (
+          <a className="ghost preview-signin" href="/api/auth/login">
+            Sign in
+          </a>
+        ) : (
+          <button className="ghost" onClick={onSignOut}>
+            Sign out
+          </button>
+        )}
       </header>
 
       <aside className={`command-rail glass ${queueOpen ? "" : "collapsed"}`} data-tour="queue">
@@ -357,30 +382,141 @@ export function CommandMap({ onSignOut }: Props) {
             })
           }
         >
-          {queueOpen ? "Hide queue" : "Action Queue"}
+          {queueOpen ? "Hide rail" : `On the Clock (${view.activePeople.length})`}
         </button>
         {queueOpen ? (
-          <div className="queue-list">
-            {view.actionQueue.length === 0 ? (
-              <p className="quiet">No active exceptions. The map stays calm.</p>
-            ) : (
-              view.actionQueue.map((item) => (
-                <button
-                  key={item.key}
-                  className={`queue-card ${item.severity}`}
-                  onClick={() => item.targetKey && void openInspector(item.targetKey, item.latitude, item.longitude, item.bench)}
+          <>
+            <div className="rail-tabs" role="tablist" aria-label="Command rail">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={railTab === "clock"}
+                className={railTab === "clock" ? "active" : ""}
+                onClick={() => setRailTab("clock")}
+              >
+                On the Clock ({view.activePeople.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={railTab === "issues"}
+                className={railTab === "issues" ? "active" : ""}
+                onClick={() => setRailTab("issues")}
+              >
+                Issues ({view.actionQueue.length})
+                <span
+                  className={`issue-badge ${issueSeverityTone(view.actionQueue.map((item) => item.severity))}`}
                 >
-                  <strong>{item.title}</strong>
-                  <span>{item.detail}</span>
-                  <em>
-                    {[item.personName, item.siteName, item.impact].filter(Boolean).join(" · ")}
-                  </em>
-                </button>
-              ))
+                  {view.actionQueue.length}
+                </span>
+              </button>
+            </div>
+            {railTab === "clock" ? (
+              <div className="queue-list">
+                <div className="rail-subtoggle" role="group" aria-label="On the Clock view">
+                  <button
+                    type="button"
+                    className={clockView === "people" ? "active" : ""}
+                    onClick={() => setClockView("people")}
+                  >
+                    People
+                  </button>
+                  <button
+                    type="button"
+                    className={clockView === "jobs" ? "active" : ""}
+                    onClick={() => setClockView("jobs")}
+                  >
+                    Jobs
+                  </button>
+                </div>
+                {view.pulse.onClock === 0 ? (
+                  <>
+                    <p className="quiet">Upcoming Today</p>
+                    {view.upcomingToday.length === 0 ? (
+                      <p className="quiet">No one is on the clock, and nothing else is scheduled today.</p>
+                    ) : (
+                      view.upcomingToday.map((item) => (
+                        <button
+                          key={item.key}
+                          className="queue-card"
+                          onClick={() => void openInspector(item.key, item.latitude, item.longitude)}
+                        >
+                          <strong>{item.name}</strong>
+                          <span>{item.siteName}</span>
+                          <em>{item.startLabel}</em>
+                        </button>
+                      ))
+                    )}
+                  </>
+                ) : clockView === "people" ? (
+                  view.activePeople.map((person) => (
+                    <button
+                      key={person.key}
+                      className={`queue-card ${person.status === "off-site" || person.status === "overtime" || person.status === "long-shift" ? "warning" : ""}`}
+                      onClick={() => void openInspector(person.key, person.latitude, person.longitude)}
+                    >
+                      <strong>{person.name}</strong>
+                      <span>
+                        {person.status === "traveling" && person.travelDestination
+                          ? `Traveling to ${person.travelDestination}`
+                          : person.siteName}
+                      </span>
+                      <em>
+                        {person.clockInLabel} · {person.elapsedLabel} · {person.status}
+                        {person.hasMapPin ? "" : " · no map pin"}
+                      </em>
+                    </button>
+                  ))
+                ) : (
+                  view.jobsites.map((site) => (
+                    <button
+                      key={site.key}
+                      className={`queue-card ${site.isBeingWorked ? "" : "idle-job"}`}
+                      onClick={() => void openInspector(site.key, site.latitude, site.longitude)}
+                    >
+                      <strong>{site.displayName}</strong>
+                      <span>
+                        {site.isBeingWorked
+                          ? `${site.activeCrewCount} on site`
+                          : "Idle · no crew clocked in"}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            ) : (
+              <div className="queue-list">
+                {view.actionQueue.length === 0 ? (
+                  <p className="quiet">No active exceptions. The map stays calm.</p>
+                ) : (
+                  view.actionQueue.map((item) => (
+                    <button
+                      key={item.key}
+                      className={`queue-card ${item.severity}`}
+                      onClick={() => item.targetKey && void openInspector(item.targetKey, item.latitude, item.longitude, item.bench)}
+                    >
+                      <strong>{item.title}</strong>
+                      <span>{item.detail}</span>
+                      <em>
+                        {[item.personName, item.siteName, item.impact].filter(Boolean).join(" · ")}
+                      </em>
+                    </button>
+                  ))
+                )}
+              </div>
             )}
-          </div>
+          </>
         ) : null}
       </aside>
+
+      <button
+        type="button"
+        className={`filter-chip glass ${activeOnly ? "active" : ""} ${inspector ? "shifted" : ""}`}
+        aria-pressed={activeOnly}
+        onClick={() => setActiveOnly((value) => !value)}
+      >
+        Active only
+      </button>
 
       {view.unmapped.length ? (
         <div className={`unmapped glass ${inspector ? "shifted" : ""}`}>
