@@ -12,13 +12,13 @@ export const TOUR_STEPS: TourStep[] = [
   {
     id: "map",
     title: "Calm until it matters",
-    body: "Soft green pins mean the shift is running smoothly. Brighter colors call out what needs a look. Tap Legend anytime for the full color key.",
+    body: "Jobs with a crew pulse in emerald and show a crew count. Idle jobsites stay as quiet hollow rings. Use Active only to hide idle sites. Tap Legend anytime for the full color key.",
     targets: ['[data-tour="legend"]'],
   },
   {
     id: "queue",
-    title: "Your Action Queue",
-    body: "Issues are lined up with the most urgent first. Click any item and the map flies to that site and opens the details.",
+    title: "On the Clock and Issues",
+    body: "On the Clock lists who is working now, with People and Jobs views. Switch to Issues for the prioritized queue. Click any row and the map flies there and opens the details.",
     targets: ['[data-tour="queue"]'],
   },
   {

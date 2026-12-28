@@ -758,6 +758,9 @@ a {
 .command-top select,
 .ghost,
 .rail-toggle,
+.rail-tabs button,
+.rail-subtoggle button,
+.filter-chip,
 .lens-bar button,
 .unmapped button,
 .queue-card,
@@ -807,6 +810,65 @@ a {
   display: grid;
   gap: 8px;
   margin-top: 10px;
+}
+
+.rail-tabs,
+.rail-subtoggle {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.rail-tabs button,
+.rail-subtoggle button {
+  flex: 1;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.rail-tabs button.active,
+.rail-subtoggle button.active,
+.filter-chip.active {
+  border-color: #67e8f9;
+  color: #67e8f9;
+}
+
+.issue-badge {
+  display: inline-flex;
+  min-width: 18px;
+  justify-content: center;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.issue-badge.critical { background: rgba(239, 68, 68, 0.22); color: #fecaca; }
+.issue-badge.warning { background: rgba(245, 158, 11, 0.22); color: #fde68a; }
+.issue-badge.coverage { background: rgba(168, 85, 247, 0.22); color: #e9d5ff; }
+.issue-badge.calm { background: rgba(148, 163, 184, 0.16); color: var(--muted); }
+
+.queue-card.idle-job {
+  opacity: 0.72;
+}
+
+.filter-chip {
+  position: absolute;
+  top: 86px;
+  right: 220px;
+  z-index: 5;
+  cursor: pointer;
+}
+
+.filter-chip.shifted {
+  right: 552px;
+}
+
+.preview-signin {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
 }
 
 .queue-card {
@@ -1234,6 +1296,7 @@ a {
 }
 
 .map-pin {
+  position: relative;
   width: 14px;
   height: 14px;
   border-radius: 999px;
@@ -1250,6 +1313,46 @@ a {
 .map-pin.selected {
   width: 18px;
   height: 18px;
+}
+
+.map-pin.jobsite-active {
+  --pin: #10b981;
+  border-color: #34d399;
+  background: color-mix(in srgb, #10b981 55%, transparent);
+  box-shadow: 0 0 0 5px rgba(52, 211, 153, 0.28);
+  z-index: 4;
+}
+
+.map-pin.jobsite-active.pulse {
+  animation: jobsite-live-pulse 1.6s ease-out infinite;
+}
+
+.map-pin.jobsite-idle {
+  opacity: 0.42;
+  background: transparent;
+  box-shadow: none;
+  border-width: 1.5px;
+}
+
+.map-pin-badge {
+  position: absolute;
+  top: -8px;
+  right: -10px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #052e16;
+  color: #6ee7b7;
+  border: 1px solid #34d399;
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 700;
+}
+
+@keyframes jobsite-live-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55); }
+  100% { box-shadow: 0 0 0 16px transparent; }
 }
 
 @keyframes pin-pulse {
@@ -1276,7 +1379,12 @@ a {
     top: 228px;
     left: 8px;
     width: calc(100vw - 16px);
-    max-height: 16vh;
+    max-height: min(46vh, 420px);
+  }
+
+  .command-rail:not(.collapsed) {
+    top: 336px;
+    max-height: calc(100vh - 536px);
   }
 
   .unmapped,
@@ -1293,6 +1401,13 @@ a {
     top: 228px;
     left: auto;
     right: 8px;
+  }
+
+  .filter-chip,
+  .filter-chip.shifted {
+    top: 292px;
+    right: 8px;
+    left: auto;
   }
 
   .lens-panel,
@@ -1359,6 +1474,10 @@ a {
     bottom: 244px;
     flex-direction: column-reverse;
     max-width: min(300px, calc(100vw - 16px));
+  }
+
+  .map-legend.queue-open {
+    display: none;
   }
 
   .legend-list {

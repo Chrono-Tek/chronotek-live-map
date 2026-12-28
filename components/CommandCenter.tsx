@@ -247,6 +247,10 @@ export function CommandCenter({
     return <CommandMap onSignOut={() => void signOut()} />;
   }
 
+  if (!oauthError && !sessionDropText && !embedded) {
+    return <CommandMap preview onSignOut={() => undefined} />;
+  }
+
   return (
     <div className="shell">
       <div className="grid" />
